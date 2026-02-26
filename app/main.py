@@ -135,15 +135,31 @@ async def sanitize_endpoint(request: Request) -> Response:
         status,
     )
 
+    # If upstream didn't respond (timeout/connection error)
+    if status == 0:
+        logger.warning(
+            "upstream_unreachable gateway_request_id=%s",
+            gateway_request_id,
+        )
+        return JSONResponse(
+            status_code=502,
+            content={"detail": "upstream_unreachable", "gateway_request_id": gateway_request_id},
+        )
+
+    # Pass-through upstream non-200 (preserve status + body)
     if status != 200:
         logger.warning(
             "upstream_error gateway_request_id=%s status=%s",
             gateway_request_id,
             status,
         )
-        return JSONResponse(status_code=502, content={"detail": "upstream_error"})
+        if isinstance(body, dict):
+            out = {**body, "gateway_request_id": gateway_request_id}
+        else:
+            out = {"detail": "upstream_non_json", "body": body, "gateway_request_id": gateway_request_id}
+        return JSONResponse(status_code=status, content=out)
 
-    # Add gateway_request_id to response
+    # Add gateway_request_id to response (success path)
     if isinstance(body, dict):
         out = {**body, "gateway_request_id": gateway_request_id}
     else:
